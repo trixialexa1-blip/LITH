@@ -927,7 +927,7 @@ Transform:
   m_GameObject: {fileID: 519420028}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -6.531016, y: 1.3110399, z: -10}
+  m_LocalPosition: {x: -6.5311704, y: 1.3110399, z: -10}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1413,8 +1413,12 @@ MonoBehaviour:
   doorCollider: {fileID: 1138088259}
   keyReward: {fileID: 1056100491}
   nextLevelScene: Level2
-  butterfliesRequiredForKey: 6
   doorGuidanceLight: {fileID: 1138088260}
+  sceneFadeDuration: 0.55
+  sceneFadeColor: {r: 0.025, g: 0.008, b: 0.055, a: 1}
+  butterfliesRequiredForKey: 6
+  oneWayPlatforms: []
+  allowFloor1OneWayWhenListEmpty: 1
 --- !u!1 &1056100491 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 4553188190563151476, guid: 874c36eda24360448afb2fa272131e35, type: 3}

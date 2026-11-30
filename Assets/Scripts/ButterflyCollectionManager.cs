@@ -5,6 +5,7 @@ using UnityEngine.SceneManagement;
 public class ButterflyCollectionManager : MonoBehaviour
 {
     private static ButterflyCollectionManager instance;
+    private static bool fadeInAfterSceneLoad;
 
     private int collectedCount;
     private int totalCount;
@@ -44,19 +45,23 @@ public class ButterflyCollectionManager : MonoBehaviour
     [SerializeField, Min(10)] private int countFontSize = 24;
     [SerializeField] private Color countTextColor = Color.white;
 
-    [Header("Door to Level 2")]
+    [Header("Door / Level Transition")]
     [SerializeField] private BoxCollider2D doorCollider;
     [SerializeField] private GameObject keyReward;
     [SerializeField] private string nextLevelScene = "Level2";
     [SerializeField] private DoorGuidanceLight doorGuidanceLight;
+    [SerializeField, Min(0.1f)] private float sceneFadeDuration = 0.55f;
+    [SerializeField] private Color sceneFadeColor = new Color(0.025f, 0.008f, 0.055f, 1f);
 
     [Header("Key Unlock Requirement")]
     [Tooltip("Number of butterflies needed to reveal the key. Set to 0 to require every butterfly in the scene.")]
     [SerializeField, Min(0)] private int butterfliesRequiredForKey;
 
     [Header("One-Way Platforms")]
-    [Tooltip("Platforms Ruby can jump up through and land on. If empty, only the object named floor1 is configured.")]
-    [SerializeField] private PolygonCollider2D[] oneWayPlatforms;
+    [Tooltip("Platforms Ruby can jump up through and land on. If empty, use the floor1 fallback setting below.")]
+    [SerializeField] private Collider2D[] oneWayPlatforms;
+    [Tooltip("Keeps floor1 one-way when the platform list is empty. Turn off to make every floor solid.")]
+    [SerializeField] private bool allowFloor1OneWayWhenListEmpty = true;
 
     private Vector3 keyStartPosition;
     private Vector3 keyStartScale;
@@ -66,10 +71,18 @@ public class ButterflyCollectionManager : MonoBehaviour
     private bool doorTransitionStarted;
     private float keyNoticeUntil;
     private int keyUnlockCount;
+    private float sceneFadeAlpha;
 
     private void Awake()
     {
         instance = this;
+        if (fadeInAfterSceneLoad)
+        {
+            fadeInAfterSceneLoad = false;
+            sceneFadeAlpha = 1f;
+            StartCoroutine(FadeFromBlack());
+        }
+
         RemoveOldRuntimeCounter();
         ConfigureFloorOneWayColliders();
 
@@ -162,19 +175,19 @@ public class ButterflyCollectionManager : MonoBehaviour
     {
         // Reapply the chosen behavior every time the scene starts. This also
         // clears an old effector from platforms removed from the Inspector list.
-        for (int floorIndex = 1; floorIndex <= 7; floorIndex++)
+        for (int floorIndex = 1; floorIndex <= 20; floorIndex++)
         {
             GameObject floor = FindSceneObject($"floor{floorIndex}");
             if (floor == null)
                 continue;
 
-            PolygonCollider2D[] floorPolygons = floor.GetComponentsInChildren<PolygonCollider2D>(true);
-            foreach (PolygonCollider2D floorCollider in floorPolygons)
+            Collider2D[] floorColliders = floor.GetComponentsInChildren<Collider2D>(true);
+            foreach (Collider2D floorCollider in floorColliders)
                 ConfigurePlatformCollider(floorCollider);
         }
     }
 
-    private void ConfigurePlatformCollider(PolygonCollider2D floorCollider)
+    private void ConfigurePlatformCollider(Collider2D floorCollider)
     {
         if (floorCollider == null)
             return;
@@ -201,12 +214,12 @@ public class ButterflyCollectionManager : MonoBehaviour
         }
     }
 
-    private bool IsOneWayPlatform(PolygonCollider2D floorCollider)
+    private bool IsOneWayPlatform(Collider2D floorCollider)
     {
         if (oneWayPlatforms == null || oneWayPlatforms.Length == 0)
-            return floorCollider.gameObject.name == "floor1";
+            return allowFloor1OneWayWhenListEmpty && floorCollider.gameObject.name == "floor1";
 
-        foreach (PolygonCollider2D platform in oneWayPlatforms)
+        foreach (Collider2D platform in oneWayPlatforms)
         {
             if (platform == floorCollider)
                 return true;
@@ -267,6 +280,8 @@ public class ButterflyCollectionManager : MonoBehaviour
 
         if (Time.unscaledTime < keyNoticeUntil)
             DrawKeyAppearedNotice(scale);
+
+        DrawSceneFade();
     }
 
     private void CreateGuiStyle()
@@ -316,11 +331,49 @@ public class ButterflyCollectionManager : MonoBehaviour
         Rect textRect = new Rect(18f * scale, centerY - height * 0.5f,
             Screen.width - 36f * scale, height);
 
-        keyNoticeStyle.normal.textColor = new Color(0.11f, 0.035f, 0.2f, 0.9f * fade);
-        GUI.Label(new Rect(textRect.x + 2f * scale, textRect.y + 3f * scale,
-            textRect.width, textRect.height), message, keyNoticeStyle);
         keyNoticeStyle.normal.textColor = new Color(1f, 0.87f, 0.58f, fade);
         GUI.Label(textRect, message, keyNoticeStyle);
+    }
+
+    private void DrawSceneFade()
+    {
+        if (sceneFadeAlpha <= 0f)
+            return;
+
+        Color previousColor = GUI.color;
+        Color fadeColor = sceneFadeColor;
+        fadeColor.a *= sceneFadeAlpha;
+        GUI.color = fadeColor;
+        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+        GUI.color = previousColor;
+    }
+
+    private IEnumerator FadeFromBlack()
+    {
+        float duration = Mathf.Max(0.1f, sceneFadeDuration);
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            sceneFadeAlpha = 1f - Mathf.Clamp01(elapsed / duration);
+            yield return null;
+        }
+
+        sceneFadeAlpha = 0f;
+    }
+
+    private IEnumerator FadeToBlack()
+    {
+        float duration = Mathf.Max(0.1f, sceneFadeDuration);
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            sceneFadeAlpha = Mathf.Clamp01(elapsed / duration);
+            yield return null;
+        }
+
+        sceneFadeAlpha = 1f;
     }
 
     private void DrawRoundedPanel(Rect rect, float scale)
@@ -462,6 +515,14 @@ public class ButterflyCollectionManager : MonoBehaviour
         }
 
         yield return new WaitForSeconds(0.12f);
-        SceneManager.LoadScene(nextLevelScene);
+
+        string currentScene = SceneManager.GetActiveScene().name;
+        if (!string.IsNullOrWhiteSpace(nextLevelScene)
+            && !string.Equals(nextLevelScene, currentScene, System.StringComparison.Ordinal))
+        {
+            yield return FadeToBlack();
+            fadeInAfterSceneLoad = true;
+            SceneManager.LoadScene(nextLevelScene);
+        }
     }
 }
