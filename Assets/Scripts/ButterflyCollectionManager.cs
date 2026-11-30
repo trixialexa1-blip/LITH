@@ -11,6 +11,7 @@ public class ButterflyCollectionManager : MonoBehaviour
     private Sprite butterflySprite;
     private Sprite keySprite;
     private GUIStyle countStyle;
+    private GUIStyle keyNoticeStyle;
 
     [Header("Counter Box (HUD)")]
     [SerializeField] private Vector2 counterBoxSize = new Vector2(148f, 48f);
@@ -30,6 +31,15 @@ public class ButterflyCollectionManager : MonoBehaviour
     [SerializeField] private float inventoryBottomOffset = 24f;
     [SerializeField, Range(20f, 56f)] private float inventoryKeyIconSize = 38f;
 
+    [Header("Key Appeared Notice")]
+    [SerializeField, Min(1f)] private float keyNoticeDuration = 5f;
+    [SerializeField] private string keyNoticeMessage = "A key appeared somewhere in the house!";
+    [SerializeField, Range(18, 48)] private int keyNoticeFontSize = 32;
+    [SerializeField, Range(0.1f, 0.9f)] private float keyNoticeVerticalPosition = 0.5f;
+    [SerializeField, Min(0.01f)] private float keyNoticeTypingSpeed = 0.045f;
+    [SerializeField, Range(1f, 2f)] private float keyRevealScaleMultiplier = 1.4f;
+    [SerializeField] private int keyRevealSortingOrder = 20;
+
     [Header("Counter Number")]
     [SerializeField, Min(10)] private int countFontSize = 24;
     [SerializeField] private Color countTextColor = Color.white;
@@ -46,6 +56,7 @@ public class ButterflyCollectionManager : MonoBehaviour
     private bool keyRewardShown;
     private bool keyCollected;
     private bool doorTransitionStarted;
+    private float keyNoticeUntil;
 
     private void Awake()
     {
@@ -183,6 +194,9 @@ public class ButterflyCollectionManager : MonoBehaviour
 
         if (keyCollected)
             DrawInventoryPanel(scale);
+
+        if (Time.unscaledTime < keyNoticeUntil)
+            DrawKeyAppearedNotice(scale);
     }
 
     private void CreateGuiStyle()
@@ -207,6 +221,36 @@ public class ButterflyCollectionManager : MonoBehaviour
         float iconSize = Mathf.Min(inventoryKeyIconSize * scale, height - 12f * scale);
         DrawSpritePreservingAspect(new Rect(panel.x + (width - iconSize) * 0.5f,
             panel.y + (height - iconSize) * 0.5f, iconSize, iconSize), keySprite);
+    }
+
+    private void DrawKeyAppearedNotice(float scale)
+    {
+        if (keyNoticeStyle == null)
+            keyNoticeStyle = new GUIStyle(countStyle);
+        keyNoticeStyle.fontSize = Mathf.Max(18, Mathf.RoundToInt(keyNoticeFontSize * scale));
+        keyNoticeStyle.fontStyle = FontStyle.Bold;
+        keyNoticeStyle.alignment = TextAnchor.MiddleCenter;
+        keyNoticeStyle.wordWrap = true;
+        keyNoticeStyle.clipping = TextClipping.Clip;
+
+        float elapsed = keyNoticeDuration - (keyNoticeUntil - Time.unscaledTime);
+        int characterCount = Mathf.Min(keyNoticeMessage.Length,
+            Mathf.FloorToInt(elapsed / keyNoticeTypingSpeed));
+        string message = keyNoticeMessage.Substring(0, characterCount);
+        if (characterCount < keyNoticeMessage.Length)
+            message += "|";
+
+        float fade = Mathf.Clamp01((keyNoticeUntil - Time.unscaledTime) / 0.65f);
+        float height = 110f * scale;
+        float centerY = Screen.height * (1f - keyNoticeVerticalPosition);
+        Rect textRect = new Rect(18f * scale, centerY - height * 0.5f,
+            Screen.width - 36f * scale, height);
+
+        keyNoticeStyle.normal.textColor = new Color(0.11f, 0.035f, 0.2f, 0.9f * fade);
+        GUI.Label(new Rect(textRect.x + 2f * scale, textRect.y + 3f * scale,
+            textRect.width, textRect.height), message, keyNoticeStyle);
+        keyNoticeStyle.normal.textColor = new Color(1f, 0.87f, 0.58f, fade);
+        GUI.Label(textRect, message, keyNoticeStyle);
     }
 
     private void DrawRoundedPanel(Rect rect, float scale)
@@ -286,9 +330,12 @@ public class ButterflyCollectionManager : MonoBehaviour
             yield break;
 
         keyRewardShown = true;
+        keyNoticeUntil = Time.unscaledTime + keyNoticeDuration;
         keyReward.SetActive(true);
         Transform keyTransform = keyReward.transform;
         SpriteRenderer keyRenderer = keyReward.GetComponent<SpriteRenderer>();
+        if (keyRenderer != null)
+            keyRenderer.sortingOrder = keyRevealSortingOrder;
         keyTransform.localScale = Vector3.zero;
 
         Color keyColor = keyRenderer != null ? keyRenderer.color : Color.white;
@@ -308,7 +355,7 @@ public class ButterflyCollectionManager : MonoBehaviour
                 ? Mathf.Lerp(0f, 1.18f, progress / 0.72f)
                 : Mathf.Lerp(1.18f, 1f, (progress - 0.72f) / 0.28f);
 
-            keyTransform.localScale = keyStartScale * pop;
+            keyTransform.localScale = keyStartScale * keyRevealScaleMultiplier * pop;
             keyTransform.localPosition = keyStartPosition + Vector3.up * (1f - progress) * 0.22f;
             keyTransform.localRotation = keyStartRotation * Quaternion.Euler(0f, 0f,
                 Mathf.Sin(progress * Mathf.PI * 4f) * 9f * (1f - progress));
@@ -323,7 +370,7 @@ public class ButterflyCollectionManager : MonoBehaviour
         }
 
         keyTransform.localPosition = keyStartPosition;
-        keyTransform.localScale = keyStartScale;
+        keyTransform.localScale = keyStartScale * keyRevealScaleMultiplier;
         keyTransform.localRotation = keyStartRotation;
         if (keyRenderer != null)
             keyRenderer.color = Color.white;
