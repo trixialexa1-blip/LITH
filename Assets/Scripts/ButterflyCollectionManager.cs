@@ -1,5 +1,6 @@
+using System.Collections;
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.SceneManagement;
 
 public class ButterflyCollectionManager : MonoBehaviour
 {
@@ -7,26 +8,99 @@ public class ButterflyCollectionManager : MonoBehaviour
 
     private int collectedCount;
     private int totalCount;
-    private Text countText;
+    private Sprite butterflySprite;
+    private Sprite keySprite;
+    private GUIStyle countStyle;
+
+    [Header("Counter Box (HUD)")]
+    [SerializeField] private Vector2 counterBoxSize = new Vector2(148f, 48f);
+    [SerializeField] private Vector2 counterBoxOffset = new Vector2(12f, 12f);
+    [SerializeField, Range(0.5f, 2f)] private float counterScale = 1f;
+    [SerializeField] private Color counterBackgroundColor = new Color(0.19f, 0.08f, 0.32f, 0.96f);
+    [SerializeField] private Color counterBorderColor = new Color(0.82f, 0.57f, 1f, 1f);
+    [SerializeField] private Color counterInnerLineColor = new Color(0.52f, 0.32f, 0.72f, 1f);
+    [SerializeField] private Color counterGlowColor = new Color(0.62f, 0.28f, 0.95f, 0.24f);
+    [SerializeField, Range(0f, 16f)] private float counterGlowSize = 3f;
+    [SerializeField, Range(0f, 8f)] private float counterBorderThickness = 3f;
+    [SerializeField, Range(20f, 64f)] private float counterIconSize = 30f;
+    [SerializeField] private bool showTotalCount = true;
+
+    [Header("Key Inventory Slot")]
+    [SerializeField] private Vector2 inventorySlotSize = new Vector2(58f, 58f);
+    [SerializeField] private float inventoryBottomOffset = 24f;
+    [SerializeField, Range(20f, 56f)] private float inventoryKeyIconSize = 38f;
+
+    [Header("Counter Number")]
+    [SerializeField, Min(10)] private int countFontSize = 24;
+    [SerializeField] private Color countTextColor = Color.white;
+
+    [Header("Door to Level 2")]
+    [SerializeField] private BoxCollider2D doorCollider;
+    [SerializeField] private GameObject keyReward;
+    [SerializeField] private string nextLevelScene = "Level2";
+    [SerializeField] private DoorGuidanceLight doorGuidanceLight;
+
+    private Vector3 keyStartPosition;
+    private Vector3 keyStartScale;
+    private Quaternion keyStartRotation;
+    private bool keyRewardShown;
+    private bool keyCollected;
+    private bool doorTransitionStarted;
 
     private void Awake()
     {
         instance = this;
+        RemoveOldRuntimeCounter();
+        ConfigureFloorOneWayColliders();
+
+        if (doorCollider == null)
+        {
+            GameObject door = GameObject.Find("Door");
+            if (door != null)
+                doorCollider = door.GetComponent<BoxCollider2D>();
+        }
+
+        if (doorGuidanceLight == null && doorCollider != null)
+            doorGuidanceLight = doorCollider.GetComponent<DoorGuidanceLight>();
+
+        if (doorCollider != null)
+        {
+            doorCollider.isTrigger = true;
+            doorCollider.enabled = false;
+        }
+
+        if (keyReward != null)
+        {
+            Transform keyTransform = keyReward.transform;
+            keyStartPosition = keyTransform.localPosition;
+            keyStartScale = keyTransform.localScale;
+            keyStartRotation = keyTransform.localRotation;
+            SpriteRenderer keyRenderer = keyReward.GetComponent<SpriteRenderer>();
+            keySprite = keyRenderer != null ? keyRenderer.sprite : null;
+            keyReward.SetActive(false);
+        }
 
         ButterflyCollectible[] butterflies = FindObjectsByType<ButterflyCollectible>(FindObjectsSortMode.None);
         totalCount = butterflies.Length;
-        Sprite butterflySprite = butterflies.Length > 0
-            ? butterflies[0].GetComponent<SpriteRenderer>().sprite
-            : null;
-
-        CreateCounter(butterflySprite);
-        RefreshCounter();
+        if (butterflies.Length > 0)
+        {
+            SpriteRenderer butterflyRenderer = butterflies[0].GetComponent<SpriteRenderer>();
+            butterflySprite = butterflyRenderer != null ? butterflyRenderer.sprite : null;
+        }
     }
 
     private void OnDestroy()
     {
         if (instance == this)
             instance = null;
+
+    }
+
+    private void RemoveOldRuntimeCounter()
+    {
+        GameObject oldCounter = GameObject.Find("Butterfly Counter Canvas");
+        if (oldCounter != null)
+            Destroy(oldCounter);
     }
 
     public static void Collect(ButterflyCollectible butterfly)
@@ -36,87 +110,241 @@ public class ButterflyCollectionManager : MonoBehaviour
 
         instance.collectedCount++;
         butterfly.PlayCollectionAnimation();
-        instance.RefreshCounter();
+
+        if (instance.totalCount > 0 && instance.collectedCount >= instance.totalCount)
+            instance.StartCoroutine(instance.RevealKeyReward());
     }
 
-    private void CreateCounter(Sprite butterflySprite)
+    private void ConfigureFloorOneWayColliders()
     {
-        GameObject canvasObject = new GameObject("Butterfly Counter Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
-        Canvas canvas = canvasObject.GetComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 10;
+        GameObject floorOne = GameObject.Find("floor1");
+        if (floorOne == null)
+            return;
 
-        CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.matchWidthOrHeight = 0.5f;
+        PolygonCollider2D[] floorPolygons = floorOne.GetComponentsInChildren<PolygonCollider2D>(true);
+        foreach (PolygonCollider2D floorCollider in floorPolygons)
+        {
+            if (floorCollider.isTrigger)
+                continue;
 
-        GameObject panel = CreateUIObject("Counter Panel", canvas.transform);
-        RectTransform panelRect = panel.GetComponent<RectTransform>();
-        SetRect(panelRect, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-28f, -28f), new Vector2(230f, 82f));
+            PlatformEffector2D effector = floorCollider.GetComponent<PlatformEffector2D>();
+            if (effector == null)
+                effector = floorCollider.gameObject.AddComponent<PlatformEffector2D>();
 
-        Image panelImage = panel.AddComponent<Image>();
-        panelImage.color = new Color(0.09f, 0.07f, 0.18f, 0.92f);
-        Outline outline = panel.AddComponent<Outline>();
-        outline.effectColor = new Color(0.72f, 0.53f, 1f, 0.9f);
-        outline.effectDistance = new Vector2(2f, -2f);
-
-        GameObject iconObject = CreateUIObject("Butterfly Icon", panel.transform);
-        RectTransform iconRect = iconObject.GetComponent<RectTransform>();
-        SetRect(iconRect, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(42f, 0f), new Vector2(52f, 52f));
-        Image icon = iconObject.AddComponent<Image>();
-        icon.sprite = butterflySprite;
-        icon.preserveAspect = true;
-        icon.color = Color.white;
-
-        Font font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-        Text title = CreateText("Title", panel.transform, font, 15, FontStyle.Bold,
-            new Color(0.81f, 0.69f, 1f), TextAnchor.MiddleLeft,
-            new Vector2(80f, -12f), new Vector2(138f, 22f));
-        title.text = "FLUTURI GĂSIȚI";
-
-        countText = CreateText("Count", panel.transform, font, 28, FontStyle.Bold,
-            Color.white, TextAnchor.MiddleLeft,
-            new Vector2(80f, -42f), new Vector2(138f, 34f));
+            effector.useOneWay = true;
+            effector.surfaceArc = 180f;
+            floorCollider.usedByEffector = true;
+        }
     }
 
-    private Text CreateText(string objectName, Transform parent, Font font, int fontSize,
-        FontStyle fontStyle, Color color, TextAnchor alignment, Vector2 position, Vector2 size)
+    private void OnTriggerEnter2D(Collider2D other)
     {
-        GameObject textObject = CreateUIObject(objectName, parent);
-        RectTransform rect = textObject.GetComponent<RectTransform>();
-        SetRect(rect, new Vector2(0f, 1f), new Vector2(0f, 1f), position, size);
+        if (doorCollider != null && other == doorCollider)
+        {
+            if (keyCollected && !doorTransitionStarted)
+                StartCoroutine(EnterNextLevel());
+            return;
+        }
 
-        Text text = textObject.AddComponent<Text>();
-        text.font = font;
-        text.fontSize = fontSize;
-        text.fontStyle = fontStyle;
-        text.color = color;
-        text.alignment = alignment;
-        text.horizontalOverflow = HorizontalWrapMode.Overflow;
-        text.verticalOverflow = VerticalWrapMode.Overflow;
-        return text;
+        if (!keyRewardShown || keyCollected || keyReward == null || other.gameObject != keyReward)
+            return;
+
+        keyCollected = true;
+        keyReward.SetActive(false);
+        if (doorGuidanceLight != null)
+            doorGuidanceLight.ShowGuidance();
+        if (doorCollider != null)
+            doorCollider.enabled = true;
     }
 
-    private GameObject CreateUIObject(string objectName, Transform parent)
+    private void OnGUI()
     {
-        GameObject uiObject = new GameObject(objectName, typeof(RectTransform));
-        uiObject.transform.SetParent(parent, false);
-        return uiObject;
+        if (countStyle == null)
+            CreateGuiStyle();
+
+        float scale = Mathf.Clamp(Screen.width / 1200f, 0.75f, 1.1f) * counterScale;
+        countStyle.fontSize = Mathf.Max(10, Mathf.RoundToInt(countFontSize * scale));
+        countStyle.normal.textColor = countTextColor;
+        float panelWidth = Mathf.Max(120f, counterBoxSize.x) * scale;
+        float panelHeight = Mathf.Max(48f, counterBoxSize.y) * scale;
+        float left = Screen.width - panelWidth - counterBoxOffset.x * scale;
+        float top = counterBoxOffset.y * scale;
+        Rect panel = new Rect(left, top, panelWidth, panelHeight);
+
+        DrawRoundedPanel(panel, scale);
+
+        float iconSize = Mathf.Min(counterIconSize * scale, panel.height - 8f * scale);
+        Rect iconRect = new Rect(panel.x + 8f * scale, panel.y + (panel.height - iconSize) * 0.5f, iconSize, iconSize);
+        DrawSprite(iconRect, butterflySprite);
+
+        string count = showTotalCount ? $"{collectedCount}/{totalCount}" : collectedCount.ToString();
+        float numberLeft = iconRect.xMax + 8f * scale;
+        GUI.Label(new Rect(numberLeft, panel.y, panel.xMax - numberLeft - 8f * scale, panel.height), count, countStyle);
+
+        if (keyCollected)
+            DrawInventoryPanel(scale);
     }
 
-    private void SetRect(RectTransform rect, Vector2 anchor, Vector2 pivot, Vector2 position, Vector2 size)
+    private void CreateGuiStyle()
     {
-        rect.anchorMin = anchor;
-        rect.anchorMax = anchor;
-        rect.pivot = pivot;
-        rect.anchoredPosition = position;
-        rect.sizeDelta = size;
+        countStyle = new GUIStyle(GUI.skin.label)
+        {
+            fontSize = countFontSize,
+            fontStyle = FontStyle.Bold,
+            alignment = TextAnchor.MiddleCenter,
+            clipping = TextClipping.Clip
+        };
+        countStyle.normal.textColor = countTextColor;
     }
 
-    private void RefreshCounter()
+    private void DrawInventoryPanel(float scale)
     {
-        if (countText != null)
-            countText.text = $"{collectedCount} / {totalCount}";
+        float width = inventorySlotSize.x * scale;
+        float height = inventorySlotSize.y * scale;
+        Rect panel = new Rect((Screen.width - width) * 0.5f,
+            Screen.height - height - inventoryBottomOffset * scale, width, height);
+        DrawRoundedPanel(panel, scale);
+        float iconSize = Mathf.Min(inventoryKeyIconSize * scale, height - 12f * scale);
+        DrawSpritePreservingAspect(new Rect(panel.x + (width - iconSize) * 0.5f,
+            panel.y + (height - iconSize) * 0.5f, iconSize, iconSize), keySprite);
+    }
+
+    private void DrawRoundedPanel(Rect rect, float scale)
+    {
+        float glow = counterGlowSize * scale;
+        if (glow > 0f && counterGlowColor.a > 0f)
+        {
+            Rect glowRect = new Rect(rect.x - glow, rect.y - glow,
+                rect.width + glow * 2f, rect.height + glow * 2f);
+            DrawSolidRect(glowRect, counterGlowColor);
+        }
+
+        float border = Mathf.Max(1f, counterBorderThickness * scale);
+        DrawSolidRect(new Rect(rect.x + 2f * scale, rect.y + 2f * scale,
+            rect.width, rect.height), new Color(0.035f, 0.02f, 0.075f, 0.9f));
+        DrawSolidRect(rect, counterBorderColor);
+        Rect innerRect = new Rect(rect.x + border, rect.y + border,
+            Mathf.Max(0f, rect.width - border * 2f), Mathf.Max(0f, rect.height - border * 2f));
+        DrawSolidRect(innerRect, counterBackgroundColor);
+
+        float innerLine = Mathf.Max(1f, scale);
+        DrawSolidRect(new Rect(innerRect.x + innerLine, innerRect.y + innerLine,
+            Mathf.Max(0f, innerRect.width - innerLine * 2f), innerLine), counterInnerLineColor);
+
+        // Pixel-like corner studs echo the framed inventory art in the reference.
+        float stud = Mathf.Max(2f, 3f * scale);
+        DrawSolidRect(new Rect(rect.x + border, rect.y + border, stud, stud), counterBorderColor);
+        DrawSolidRect(new Rect(rect.xMax - border - stud, rect.y + border, stud, stud), counterBorderColor);
+        DrawSolidRect(new Rect(rect.x + border, rect.yMax - border - stud, stud, stud), counterBorderColor);
+        DrawSolidRect(new Rect(rect.xMax - border - stud, rect.yMax - border - stud, stud, stud), counterBorderColor);
+    }
+
+    private void DrawSolidRect(Rect rect, Color color)
+    {
+        Color previousColor = GUI.color;
+        GUI.color = color;
+        GUI.DrawTexture(rect, Texture2D.whiteTexture);
+        GUI.color = previousColor;
+    }
+
+    private void DrawSprite(Rect rect, Sprite sprite)
+    {
+        if (sprite == null || sprite.texture == null)
+            return;
+
+        Rect source = sprite.textureRect;
+        Rect uv = new Rect(
+            source.x / sprite.texture.width,
+            source.y / sprite.texture.height,
+            source.width / sprite.texture.width,
+            source.height / sprite.texture.height);
+        GUI.DrawTextureWithTexCoords(rect, sprite.texture, uv, true);
+    }
+
+    private void DrawSpritePreservingAspect(Rect rect, Sprite sprite)
+    {
+        if (sprite == null)
+            return;
+
+        Rect source = sprite.textureRect;
+        float aspect = source.width / source.height;
+        float width = rect.width;
+        float height = rect.height;
+        if (aspect > rect.width / rect.height)
+            height = width / aspect;
+        else
+            width = height * aspect;
+
+        Rect fittedRect = new Rect(rect.x + (rect.width - width) * 0.5f,
+            rect.y + (rect.height - height) * 0.5f, width, height);
+        DrawSprite(fittedRect, sprite);
+    }
+
+    private IEnumerator RevealKeyReward()
+    {
+        if (keyRewardShown || keyReward == null)
+            yield break;
+
+        keyRewardShown = true;
+        keyReward.SetActive(true);
+        Transform keyTransform = keyReward.transform;
+        SpriteRenderer keyRenderer = keyReward.GetComponent<SpriteRenderer>();
+        keyTransform.localScale = Vector3.zero;
+
+        Color keyColor = keyRenderer != null ? keyRenderer.color : Color.white;
+        if (keyRenderer != null)
+        {
+            keyColor.a = 0f;
+            keyRenderer.color = keyColor;
+        }
+
+        const float duration = 0.65f;
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            float progress = Mathf.Clamp01(elapsed / duration);
+            float pop = progress < 0.72f
+                ? Mathf.Lerp(0f, 1.18f, progress / 0.72f)
+                : Mathf.Lerp(1.18f, 1f, (progress - 0.72f) / 0.28f);
+
+            keyTransform.localScale = keyStartScale * pop;
+            keyTransform.localPosition = keyStartPosition + Vector3.up * (1f - progress) * 0.22f;
+            keyTransform.localRotation = keyStartRotation * Quaternion.Euler(0f, 0f,
+                Mathf.Sin(progress * Mathf.PI * 4f) * 9f * (1f - progress));
+
+            if (keyRenderer != null)
+            {
+                keyColor.a = progress;
+                keyRenderer.color = keyColor;
+            }
+
+            yield return null;
+        }
+
+        keyTransform.localPosition = keyStartPosition;
+        keyTransform.localScale = keyStartScale;
+        keyTransform.localRotation = keyStartRotation;
+        if (keyRenderer != null)
+            keyRenderer.color = Color.white;
+    }
+
+    private IEnumerator EnterNextLevel()
+    {
+        doorTransitionStarted = true;
+        if (doorGuidanceLight != null)
+            doorGuidanceLight.ShowEnterFlash();
+
+        yield return new WaitForSeconds(0.28f);
+
+        if (doorCollider != null)
+        {
+            GameObject door = doorCollider.gameObject;
+            doorCollider.enabled = false;
+            door.SetActive(false);
+        }
+
+        yield return new WaitForSeconds(0.12f);
+        SceneManager.LoadScene(nextLevelScene);
     }
 }

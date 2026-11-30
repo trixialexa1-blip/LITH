@@ -5,23 +5,10 @@ using System.Collections;
 public class ButterflyCollectible : MonoBehaviour
 {
     private bool collected;
-    private Vector3 startPosition;
-    private float animationOffset;
 
     private void Awake()
     {
         GetComponent<CircleCollider2D>().isTrigger = true;
-        startPosition = transform.localPosition;
-        animationOffset = Random.Range(0f, Mathf.PI * 2f);
-    }
-
-    private void Update()
-    {
-        if (!collected)
-        {
-            float floatOffset = Mathf.Sin(Time.time * 2.2f + animationOffset) * 0.06f;
-            transform.localPosition = startPosition + Vector3.up * floatOffset;
-        }
     }
 
     private void OnTriggerEnter2D(Collider2D other)
