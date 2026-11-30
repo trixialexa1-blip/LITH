@@ -50,6 +50,14 @@ public class ButterflyCollectionManager : MonoBehaviour
     [SerializeField] private string nextLevelScene = "Level2";
     [SerializeField] private DoorGuidanceLight doorGuidanceLight;
 
+    [Header("Key Unlock Requirement")]
+    [Tooltip("Number of butterflies needed to reveal the key. Set to 0 to require every butterfly in the scene.")]
+    [SerializeField, Min(0)] private int butterfliesRequiredForKey;
+
+    [Header("One-Way Platforms")]
+    [Tooltip("Platforms Ruby can jump up through and land on. If empty, only the object named floor1 is configured.")]
+    [SerializeField] private PolygonCollider2D[] oneWayPlatforms;
+
     private Vector3 keyStartPosition;
     private Vector3 keyStartScale;
     private Quaternion keyStartRotation;
@@ -57,6 +65,7 @@ public class ButterflyCollectionManager : MonoBehaviour
     private bool keyCollected;
     private bool doorTransitionStarted;
     private float keyNoticeUntil;
+    private int keyUnlockCount;
 
     private void Awake()
     {
@@ -66,13 +75,19 @@ public class ButterflyCollectionManager : MonoBehaviour
 
         if (doorCollider == null)
         {
-            GameObject door = GameObject.Find("Door");
+            GameObject door = FindSceneObject("door");
             if (door != null)
                 doorCollider = door.GetComponent<BoxCollider2D>();
         }
 
+        if (keyReward == null)
+            keyReward = FindSceneObject("Key");
+
         if (doorGuidanceLight == null && doorCollider != null)
             doorGuidanceLight = doorCollider.GetComponent<DoorGuidanceLight>();
+
+        if (doorGuidanceLight == null && doorCollider != null)
+            doorGuidanceLight = doorCollider.gameObject.AddComponent<DoorGuidanceLight>();
 
         if (doorCollider != null)
         {
@@ -93,6 +108,9 @@ public class ButterflyCollectionManager : MonoBehaviour
 
         ButterflyCollectible[] butterflies = FindObjectsByType<ButterflyCollectible>(FindObjectsSortMode.None);
         totalCount = butterflies.Length;
+        keyUnlockCount = butterfliesRequiredForKey <= 0
+            ? totalCount
+            : Mathf.Clamp(butterfliesRequiredForKey, 1, totalCount);
         if (butterflies.Length > 0)
         {
             SpriteRenderer butterflyRenderer = butterflies[0].GetComponent<SpriteRenderer>();
@@ -114,6 +132,20 @@ public class ButterflyCollectionManager : MonoBehaviour
             Destroy(oldCounter);
     }
 
+    private GameObject FindSceneObject(string targetName)
+    {
+        Transform[] sceneTransforms = FindObjectsByType<Transform>(
+            FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (Transform sceneTransform in sceneTransforms)
+        {
+            if (sceneTransform.gameObject.scene == gameObject.scene
+                && string.Equals(sceneTransform.name, targetName, System.StringComparison.OrdinalIgnoreCase))
+                return sceneTransform.gameObject;
+        }
+
+        return null;
+    }
+
     public static void Collect(ButterflyCollectible butterfly)
     {
         if (instance == null || !butterfly.TryMarkCollected())
@@ -122,30 +154,65 @@ public class ButterflyCollectionManager : MonoBehaviour
         instance.collectedCount++;
         butterfly.PlayCollectionAnimation();
 
-        if (instance.totalCount > 0 && instance.collectedCount >= instance.totalCount)
+        if (instance.keyUnlockCount > 0 && instance.collectedCount >= instance.keyUnlockCount)
             instance.StartCoroutine(instance.RevealKeyReward());
     }
 
     private void ConfigureFloorOneWayColliders()
     {
-        GameObject floorOne = GameObject.Find("floor1");
-        if (floorOne == null)
-            return;
-
-        PolygonCollider2D[] floorPolygons = floorOne.GetComponentsInChildren<PolygonCollider2D>(true);
-        foreach (PolygonCollider2D floorCollider in floorPolygons)
+        // Reapply the chosen behavior every time the scene starts. This also
+        // clears an old effector from platforms removed from the Inspector list.
+        for (int floorIndex = 1; floorIndex <= 7; floorIndex++)
         {
-            if (floorCollider.isTrigger)
+            GameObject floor = FindSceneObject($"floor{floorIndex}");
+            if (floor == null)
                 continue;
 
-            PlatformEffector2D effector = floorCollider.GetComponent<PlatformEffector2D>();
+            PolygonCollider2D[] floorPolygons = floor.GetComponentsInChildren<PolygonCollider2D>(true);
+            foreach (PolygonCollider2D floorCollider in floorPolygons)
+                ConfigurePlatformCollider(floorCollider);
+        }
+    }
+
+    private void ConfigurePlatformCollider(PolygonCollider2D floorCollider)
+    {
+        if (floorCollider == null)
+            return;
+
+        floorCollider.isTrigger = false;
+        bool isOneWay = IsOneWayPlatform(floorCollider);
+        PlatformEffector2D effector = floorCollider.GetComponent<PlatformEffector2D>();
+
+        if (isOneWay)
+        {
             if (effector == null)
                 effector = floorCollider.gameObject.AddComponent<PlatformEffector2D>();
 
+            effector.enabled = true;
             effector.useOneWay = true;
             effector.surfaceArc = 180f;
             floorCollider.usedByEffector = true;
         }
+        else
+        {
+            floorCollider.usedByEffector = false;
+            if (effector != null)
+                effector.enabled = false;
+        }
+    }
+
+    private bool IsOneWayPlatform(PolygonCollider2D floorCollider)
+    {
+        if (oneWayPlatforms == null || oneWayPlatforms.Length == 0)
+            return floorCollider.gameObject.name == "floor1";
+
+        foreach (PolygonCollider2D platform in oneWayPlatforms)
+        {
+            if (platform == floorCollider)
+                return true;
+        }
+
+        return false;
     }
 
     private void OnTriggerEnter2D(Collider2D other)
@@ -165,7 +232,10 @@ public class ButterflyCollectionManager : MonoBehaviour
         if (doorGuidanceLight != null)
             doorGuidanceLight.ShowGuidance();
         if (doorCollider != null)
+        {
+            doorCollider.isTrigger = true;
             doorCollider.enabled = true;
+        }
     }
 
     private void OnGUI()

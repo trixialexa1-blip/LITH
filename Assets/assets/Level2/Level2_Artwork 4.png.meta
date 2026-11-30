@@ -103,28 +103,6 @@ TextureImporter:
     serializedVersion: 2
     sprites:
     - serializedVersion: 2
-      name: Level2_Artwork 4_0
-      rect:
-        serializedVersion: 2
-        x: 0
-        y: 55
-        width: 10
-        height: 76
-      alignment: 0
-      pivot: {x: 0, y: 0}
-      border: {x: 0, y: 0, z: 0, w: 0}
-      customData: 
-      outline: []
-      physicsShape: []
-      tessellationDetail: -1
-      bones: []
-      spriteID: 38552c56b32013c80800000000000000
-      internalID: -8344886180407257725
-      vertices: []
-      indices: 
-      edges: []
-      weights: []
-    - serializedVersion: 2
       name: Level2_Artwork 4_1
       rect:
         serializedVersion: 2
@@ -133,7 +111,7 @@ TextureImporter:
         width: 162
         height: 89
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
@@ -150,7 +128,7 @@ TextureImporter:
     customData: 
     physicsShape: []
     bones: []
-    spriteID: 
+    spriteID: 8820e8a46db2a284a8992a0853519319
     internalID: 0
     vertices: []
     indices: 
