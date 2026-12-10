@@ -5,7 +5,6 @@ using UnityEngine.SceneManagement;
 public class ButterflyCollectionManager : MonoBehaviour
 {
     private static ButterflyCollectionManager instance;
-    private static bool fadeInAfterSceneLoad;
 
     private int collectedCount;
     private int totalCount;
@@ -50,8 +49,6 @@ public class ButterflyCollectionManager : MonoBehaviour
     [SerializeField] private GameObject keyReward;
     [SerializeField] private string nextLevelScene = "Level2";
     [SerializeField] private DoorGuidanceLight doorGuidanceLight;
-    [SerializeField, Min(0.1f)] private float sceneFadeDuration = 0.55f;
-    [SerializeField] private Color sceneFadeColor = new Color(0.025f, 0.008f, 0.055f, 1f);
 
     [Header("Key Unlock Requirement")]
     [Tooltip("Number of butterflies needed to reveal the key. Set to 0 to require every butterfly in the scene.")]
@@ -71,18 +68,10 @@ public class ButterflyCollectionManager : MonoBehaviour
     private bool doorTransitionStarted;
     private float keyNoticeUntil;
     private int keyUnlockCount;
-    private float sceneFadeAlpha;
 
     private void Awake()
     {
         instance = this;
-        if (fadeInAfterSceneLoad)
-        {
-            fadeInAfterSceneLoad = false;
-            sceneFadeAlpha = 1f;
-            StartCoroutine(FadeFromBlack());
-        }
-
         RemoveOldRuntimeCounter();
         ConfigureFloorOneWayColliders();
 
@@ -281,7 +270,6 @@ public class ButterflyCollectionManager : MonoBehaviour
         if (Time.unscaledTime < keyNoticeUntil)
             DrawKeyAppearedNotice(scale);
 
-        DrawSceneFade();
     }
 
     private void CreateGuiStyle()
@@ -333,47 +321,6 @@ public class ButterflyCollectionManager : MonoBehaviour
 
         keyNoticeStyle.normal.textColor = new Color(1f, 0.87f, 0.58f, fade);
         GUI.Label(textRect, message, keyNoticeStyle);
-    }
-
-    private void DrawSceneFade()
-    {
-        if (sceneFadeAlpha <= 0f)
-            return;
-
-        Color previousColor = GUI.color;
-        Color fadeColor = sceneFadeColor;
-        fadeColor.a *= sceneFadeAlpha;
-        GUI.color = fadeColor;
-        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
-        GUI.color = previousColor;
-    }
-
-    private IEnumerator FadeFromBlack()
-    {
-        float duration = Mathf.Max(0.1f, sceneFadeDuration);
-        float elapsed = 0f;
-        while (elapsed < duration)
-        {
-            elapsed += Time.unscaledDeltaTime;
-            sceneFadeAlpha = 1f - Mathf.Clamp01(elapsed / duration);
-            yield return null;
-        }
-
-        sceneFadeAlpha = 0f;
-    }
-
-    private IEnumerator FadeToBlack()
-    {
-        float duration = Mathf.Max(0.1f, sceneFadeDuration);
-        float elapsed = 0f;
-        while (elapsed < duration)
-        {
-            elapsed += Time.unscaledDeltaTime;
-            sceneFadeAlpha = Mathf.Clamp01(elapsed / duration);
-            yield return null;
-        }
-
-        sceneFadeAlpha = 1f;
     }
 
     private void DrawRoundedPanel(Rect rect, float scale)
@@ -520,9 +467,7 @@ public class ButterflyCollectionManager : MonoBehaviour
         if (!string.IsNullOrWhiteSpace(nextLevelScene)
             && !string.Equals(nextLevelScene, currentScene, System.StringComparison.Ordinal))
         {
-            yield return FadeToBlack();
-            fadeInAfterSceneLoad = true;
-            SceneManager.LoadScene(nextLevelScene);
+            SceneTransition.Load(nextLevelScene);
         }
     }
 }
